@@ -1,6 +1,7 @@
 """SQLite storage: orders, bank credits and an audit log of everything the bot saw or did."""
 
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -69,7 +70,14 @@ class Database:
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         # The webhook server writes from another thread.
-        self._conn = sqlite3.connect(path, check_same_thread=False)
+        try:
+            self._conn = sqlite3.connect(path, check_same_thread=False)
+        except sqlite3.OperationalError as exc:
+            folder = Path(path).parent.resolve()
+            raise RuntimeError(
+                f"Can't create the database {path} ({exc}). The folder {folder} isn't writable by this "
+                f"user (uid {os.getuid()}). On the VPS run: sudo chown -R 1000:1000 data"
+            ) from None
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.Lock()
         with self._lock:

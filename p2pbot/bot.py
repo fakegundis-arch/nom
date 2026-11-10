@@ -30,6 +30,7 @@ from .telegram import Telegram
 log = logging.getLogger("p2pbot")
 
 BALANCE_CHECK_SECONDS = 60
+ERROR_REPEAT_SECONDS = 10 * 60
 CONFIRMED_STATUSES = {"SUCCESS", "PAYMENT_SUCCESSFUL"}
 
 __all__ = ["Bot", "find_bank_code", "main"]
@@ -220,6 +221,18 @@ class Bot:
             self.tg.send(f"📈 {name.upper()} back above alert level: {unit}{value}.")
         self.db.set_flag(key, "1" if is_low else "0")
 
+    def _report_error(self, exc: Exception) -> None:
+        """Tell the owner about a loop error, but the same error at most every
+        10 minutes: the loop retries every few seconds and would flood Telegram."""
+        text = f"❗ Bot error: {exc}"
+        last_text = self.db.get_flag("error:last_text")
+        last_at = float(self.db.get_flag("error:last_at") or 0)
+        if text == last_text and time.time() - last_at < ERROR_REPEAT_SECONDS:
+            return
+        self.db.set_flag("error:last_text", text)
+        self.db.set_flag("error:last_at", str(time.time()))
+        self.tg.send(text)
+
     def after_trade(self) -> None:
         """Right after money moved: re-read balances, then let the ad manager and
         the refiller react at once, so the bot is ready before the next order."""
@@ -328,7 +341,7 @@ class Bot:
             except Exception as exc:  # keep running; tell the owner
                 log.exception("Loop error")
                 self.db.log("error", repr(exc))
-                self.tg.send(f"❗ Bot error: {exc}")
+                self._report_error(exc)
             time.sleep(self.s.poll_seconds)
 
 

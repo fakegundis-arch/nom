@@ -200,3 +200,24 @@ def test_naira_owed_counts_unpaid_buy_orders_and_clears_when_they_close():
                                    "b2": buy_order("b2", STATUS_CANCELLED, "200000")})
     bot.poll_orders()
     assert bot.db.naira_owed() == Decimal("300000")
+
+
+def test_bybit_reply_codes_in_both_spellings():
+    from p2pbot.bybit_client import unwrap
+    # P2P endpoints use ret_code / ret_msg
+    assert unwrap("/v5/p2p/x", {"ret_code": 0, "ret_msg": "SUCCESS", "result": {"items": []}}) == {"items": []}
+    # other endpoints use retCode / retMsg
+    assert unwrap("/v5/asset/x", {"retCode": 0, "retMsg": "OK", "result": {"a": 1}}) == {"a": 1}
+    with pytest.raises(BybitError, match="error 10010: Unmatched IP"):
+        unwrap("/v5/p2p/x", {"ret_code": 10010, "ret_msg": "Unmatched IP"})
+    with pytest.raises(BybitError, match="unexpected reply"):
+        unwrap("/v5/p2p/x", {"something": "else"})
+
+
+def test_same_error_is_reported_once_not_every_loop():
+    bot = make_bot()
+    for _ in range(5):
+        bot._report_error(RuntimeError("Bybit is down"))
+    bot._report_error(RuntimeError("Nomba is down"))
+    assert sum("Bybit is down" in m for m in bot.tg.sent) == 1
+    assert sum("Nomba is down" in m for m in bot.tg.sent) == 1

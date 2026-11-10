@@ -65,6 +65,18 @@ class P2POrder:
         return self.buyer_real_name if self.side == SIDE_SELL else self.seller_real_name
 
 
+def unwrap(path: str, data: dict[str, Any]) -> dict[str, Any]:
+    """Bybit's P2P endpoints answer with ret_code/ret_msg, the others with
+    retCode/retMsg (Bybit's own SDK accepts both). 0 means success."""
+    code = data.get("retCode", data.get("ret_code"))
+    message = data.get("retMsg", data.get("ret_msg"))
+    if code is None:
+        raise BybitError(f"{path}: unexpected reply {str(data)[:300]}")
+    if str(code) != "0":
+        raise BybitError(f"{path}: error {code}: {message}")
+    return data.get("result") or {}
+
+
 def sign(secret: str, timestamp: str, api_key: str, recv_window: str, payload: str) -> str:
     message = f"{timestamp}{api_key}{recv_window}{payload}"
     return hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
@@ -120,10 +132,7 @@ class BybitP2PClient:
         }
         resp = self.http.post(self.base_url + path, data=payload, headers=headers, timeout=15)
         resp.raise_for_status()
-        data = resp.json()
-        if data.get("retCode") != 0:
-            raise BybitError(f"{path}: {data.get('retCode')} {data.get('retMsg')}")
-        return data.get("result") or {}
+        return unwrap(path, resp.json())
 
     def _get(self, path: str, params: dict[str, str]) -> dict[str, Any]:
         query = "&".join(f"{k}={v}" for k, v in params.items())
@@ -136,10 +145,7 @@ class BybitP2PClient:
         }
         resp = self.http.get(f"{self.base_url}{path}?{query}", headers=headers, timeout=15)
         resp.raise_for_status()
-        data = resp.json()
-        if data.get("retCode") != 0:
-            raise BybitError(f"{path}: {data.get('retCode')} {data.get('retMsg')}")
-        return data.get("result") or {}
+        return unwrap(path, resp.json())
 
     # --- read-only calls (safe in Phase 1) ---
 
